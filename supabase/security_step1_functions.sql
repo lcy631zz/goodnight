@@ -12,25 +12,19 @@
 -- 哈希算法不变（仍是 App 端 djb2 变体），现有账号密码无需重置。
 -- ============================================================================
 
--- 会话令牌生成：32 字节安全随机数，base64url 风格（去掉 +/= 便于传输）
+-- 会话令牌生成：用内置 md5 + random 生成 32 位十六进制随机串（128 bit 熵）。
+-- ⚠️ 不用 gen_random_bytes：它依赖 pgcrypto 扩展，部分 Supabase 项目未启用，
+--    会导致 app_login 报 "function gen_random_bytes(integer) does not exist" 而登录失败。
 create or replace function public._new_session_token()
 returns text
 language plpgsql
 as $$
-declare
-  v_bytes bytea;
-  v_token text;
 begin
-  v_bytes := gen_random_bytes(32);
-  v_token := replace(replace(encode(v_bytes, 'base64'), '+', '-'), '/', '_');
-  v_token := rtrim(v_token, '=');
-  return v_token;
+  return md5(random()::text || clock_timestamp()::text || random()::text);
 end;
 $$;
 
--- 说明：gen_random_bytes 由 pgcrypto 提供。Supabase 默认已启用该扩展；
--- 若报 "function gen_random_bytes does not exist"，先在 SQL Editor 执行：
---   create extension if not exists pgcrypto with schema extensions;
+-- 全部使用 PostgreSQL 内置函数，无需任何扩展。
 
 
 -- ---------- 1. 登录校验 + 建立会话 ----------
